@@ -1891,10 +1891,10 @@ index 2a0023b4dd77ffa14bec59ab2cd2d76bc5f9a027..784e7767567bf969d171838ca2e565e5
    }
  
 diff --git a/android/src/main/java/com/margelo/nitro/navigation/HybridNavigationSplit.kt b/android/src/main/java/com/margelo/nitro/navigation/HybridNavigationSplit.kt
-index 966099e5009c7ce54400ac0f9667ba36beb393a3..f8f2b0a9fecfe9b49c98cc07f57a9d7d4e2e5109 100644
+index 966099e5009c7ce54400ac0f9667ba36beb393a3..cd4851e88936e7c999da8d9dc5a891d5183bb8ef 100644
 --- a/android/src/main/java/com/margelo/nitro/navigation/HybridNavigationSplit.kt
 +++ b/android/src/main/java/com/margelo/nitro/navigation/HybridNavigationSplit.kt
-@@ -1,9 +1,12 @@
+@@ -1,9 +1,14 @@
  package com.margelo.nitro.navigation
  
 +import android.content.Context
@@ -1906,10 +1906,12 @@ index 966099e5009c7ce54400ac0f9667ba36beb393a3..f8f2b0a9fecfe9b49c98cc07f57a9d7d
  import android.view.ViewGroup
 -import android.view.animation.AnimationUtils
 -import android.widget.LinearLayout
++import androidx.core.view.ViewCompat
++import androidx.core.view.WindowInsetsCompat
  import androidx.fragment.app.FragmentActivity
  import androidx.lifecycle.DefaultLifecycleObserver
  import androidx.lifecycle.Lifecycle
-@@ -24,10 +27,25 @@ private const val COLUMNS_MIN_HEIGHT = 480
+@@ -24,10 +29,25 @@ private const val COLUMNS_MIN_HEIGHT = 480
  private const val DEFAULT_SIDEBAR_WIDTH = 320.0
  
  /** The inspector's width when the navigator sets none. */
@@ -1937,7 +1939,7 @@ index 966099e5009c7ce54400ac0f9667ba36beb393a3..f8f2b0a9fecfe9b49c98cc07f57a9d7d
  
  /** One of the split's stacks, with the screens the split has put in it. */
  private class SplitColumn(val stack: HybridNavigationStack) {
-@@ -36,24 +54,199 @@ private class SplitColumn(val stack: HybridNavigationStack) {
+@@ -36,24 +56,199 @@ private class SplitColumn(val stack: HybridNavigationStack) {
      get() = stack.nativeState.view
  }
  
@@ -2138,7 +2140,7 @@ index 966099e5009c7ce54400ac0f9667ba36beb393a3..f8f2b0a9fecfe9b49c98cc07f57a9d7d
    private var waitsForStart = false
    // Whether the inspector fits as a column. Where it doesn't, it is a sheet.
    private var inspectorFits = false
-@@ -61,6 +254,15 @@ private constructor(
+@@ -61,6 +256,17 @@ private constructor(
    private var sidebarFits = false
    // What showSidebar and hideSidebar last asked for, until the navigator next sets the mode it prefers.
    private var sidebarShown: Boolean? = null
@@ -2148,13 +2150,15 @@ index 966099e5009c7ce54400ac0f9667ba36beb393a3..f8f2b0a9fecfe9b49c98cc07f57a9d7d
 +  private var dragStartPx = 0
 +  // The sidebar's least and most width in px for the current window, from the last update.
 +  private var sidebarRangePx = 0..0
++  // The system bars and cutout at the window's leading edge, which the sidebar pads its screens by.
++  private var sidebarInsetPx = 0
 +  private val toggleSidebarClick = View.OnClickListener {
 +    if (displayMode == SplitDisplayMode.DETAILONLY) showSidebar() else hideSidebar()
 +  }
  
    override var isCollapsed: Boolean = true
      private set
-@@ -128,6 +330,41 @@ private constructor(
+@@ -128,6 +334,41 @@ private constructor(
      for (column in listOf(sidebar, detail, inspector)) column.stack.nativeState.parentReference = this
      inspector.stack.handlesBack = false
      detail.stack.popsOnBack = false
@@ -2186,17 +2190,17 @@ index 966099e5009c7ce54400ac0f9667ba36beb393a3..f8f2b0a9fecfe9b49c98cc07f57a9d7d
 +      }
 +    }
 +    detail.stack.onAfterPopNotified = { flushScheduledUpdate() }
-+    divider.onDragStart = { dragStartPx = container.sidebarWidthPx }
++    divider.onDragStart = { dragStartPx = container.sidebarWidthPx - sidebarInsetPx }
 +    divider.onDrag = { delta -> resizeSidebar(dragStartPx + delta.roundToInt()) }
 +    divider.onDragEnd = { keepSidebarWidth() }
 +    divider.onStep = { steps ->
-+      resizeSidebar(container.sidebarWidthPx + steps * (DIVIDER_STEP_DP * nativeState.density).roundToInt())
++      resizeSidebar(container.sidebarWidthPx - sidebarInsetPx + steps * (DIVIDER_STEP_DP * nativeState.density).roundToInt())
 +      keepSidebarWidth()
 +    }
      // The sidebar's stack keeps its one screen, so all it pops is the inspector's sheet when the user closes that.
      val closed: Callback<(Double) -> Unit> = Callback.native { _: Double -> didCloseSheet() }
      sidebar.stack.addOnPopListener(closed)
-@@ -137,6 +374,26 @@ private constructor(
+@@ -137,6 +378,26 @@ private constructor(
        val resized = right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop
        if (resized) scheduleUpdate()
      }
@@ -2223,7 +2227,7 @@ index 966099e5009c7ce54400ac0f9667ba36beb393a3..f8f2b0a9fecfe9b49c98cc07f57a9d7d
      update()
    }
  
-@@ -155,6 +412,21 @@ private constructor(
+@@ -155,6 +416,21 @@ private constructor(
      for (column in listOf(sidebar, detail, inspector)) column.stack.removeFromParent()
    }
  
@@ -2231,7 +2235,7 @@ index 966099e5009c7ce54400ac0f9667ba36beb393a3..f8f2b0a9fecfe9b49c98cc07f57a9d7d
 +  // width is kept.
 +  private fun resizeSidebar(widthPx: Int) {
 +    val next = widthPx.coerceIn(sidebarRangePx.first, sidebarRangePx.last)
-+    if (next == container.sidebarWidthPx && draggedSidebarPx == next) return
++    if (draggedSidebarPx == next) return
 +    draggedSidebarPx = next
 +    update()
 +  }
@@ -2245,7 +2249,7 @@ index 966099e5009c7ce54400ac0f9667ba36beb393a3..f8f2b0a9fecfe9b49c98cc07f57a9d7d
    override fun showSidebar() {
      if (isCollapsed) return
      sidebarShown = true
-@@ -205,6 +477,8 @@ private constructor(
+@@ -205,6 +481,8 @@ private constructor(
      // React can have removed a screen that the stack keeps until the split next changes. Then there is nothing left to tell it.
      val known = detail.screens.takeLast(count).count { it in screens }
      if (known == 0) return
@@ -2254,7 +2258,7 @@ index 966099e5009c7ce54400ac0f9667ba36beb393a3..f8f2b0a9fecfe9b49c98cc07f57a9d7d
      val current = popListeners.toList()
      for (listener in current) listener.callOnUI(known.toDouble())
    }
-@@ -235,10 +509,14 @@ private constructor(
+@@ -235,10 +513,14 @@ private constructor(
      }
      if (updateScheduled) return
      updateScheduled = true
@@ -2273,7 +2277,7 @@ index 966099e5009c7ce54400ac0f9667ba36beb393a3..f8f2b0a9fecfe9b49c98cc07f57a9d7d
    }
  
    // The stacks can't change while the Activity is stopped, and each catches up on its own as it starts.
-@@ -272,17 +550,45 @@ private constructor(
+@@ -272,17 +554,45 @@ private constructor(
      val width = if (container.isLaidOut) container.width / density else configuration.screenWidthDp.toFloat()
      val fits = width >= COLUMNS_MIN_WIDTH && configuration.screenHeightDp >= COLUMNS_MIN_HEIGHT
      val collapsed = prefersCollapsed || !fits
@@ -2325,7 +2329,7 @@ index 966099e5009c7ce54400ac0f9667ba36beb393a3..f8f2b0a9fecfe9b49c98cc07f57a9d7d
      // A new arrangement shows at once.
      updateScreens(!changed)
      val hasDetails = screens.size > 3
-@@ -291,16 +597,64 @@ private constructor(
+@@ -291,16 +601,68 @@ private constructor(
      // A sidebar that would leave the detail less than its least width beside the inspector steps aside for it.
      val hidesSidebar = !wantsSidebar || (showsInspector && !sidebarFits)
      val showsSidebar = if (collapsed) !hasDetails else !hidesSidebar
@@ -2375,10 +2379,15 @@ index 966099e5009c7ce54400ac0f9667ba36beb393a3..f8f2b0a9fecfe9b49c98cc07f57a9d7d
 +    inspector.stack.refreshChrome()
      // Beside the screens opened from it, the sidebar leaves Back to them, like a screen under them.
      sidebar.stack.isCovered = hasDetails || !showsSidebar
-     // Alone, the sidebar fills the split like the details do.
+-    // Alone, the sidebar fills the split like the details do.
 -    resize(sidebar.view, if (collapsed) 0 else (sidebarWidth * density).roundToInt(), if (collapsed) 1f else 0f)
 -    resize(inspector.view, (inspectorWidth * density).roundToInt(), 0f)
-+    val sidebarWidthPx = (sidebarWidth * density).roundToInt()
++    // Alone, the sidebar fills the split like the details do. Beside the detail its screens pad
++    // past the leading system bars and cutout, so the column takes that on top of its width.
++    sidebarInsetPx = if (collapsed) 0 else ViewCompat.getRootWindowInsets(container)
++      ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
++      ?.left ?: 0
++    val sidebarWidthPx = (sidebarWidth * density).roundToInt() + sidebarInsetPx
 +    val inspectorWidthPx = (inspectorWidth * density).roundToInt()
 +    container.updateLayoutConfig(collapsed, sidebarWidthPx, inspectorWidthPx, footerPx)
 +    divider.palette = AndroidNavigationChrome.paletteFor(container.context)
@@ -2397,7 +2406,7 @@ index 966099e5009c7ce54400ac0f9667ba36beb393a3..f8f2b0a9fecfe9b49c98cc07f57a9d7d
      if (changed) {
        val current = collapsedListeners.toList()
        for (listener in current) listener.callOnUI(collapsed)
-@@ -348,25 +702,16 @@ private constructor(
+@@ -348,25 +710,16 @@ private constructor(
      column.stack.setScreens(next, animated)
    }
  
@@ -2430,7 +2439,7 @@ index 966099e5009c7ce54400ac0f9667ba36beb393a3..f8f2b0a9fecfe9b49c98cc07f57a9d7d
    }
  
    override fun addOnPopListener(listener: Callback<(Double) -> Unit>): ListenerSubscription {
-@@ -379,8 +724,18 @@ private constructor(
+@@ -379,8 +732,18 @@ private constructor(
      return ListenerSubscription(remove)
    }
  
@@ -2451,7 +2460,7 @@ index 966099e5009c7ce54400ac0f9667ba36beb393a3..f8f2b0a9fecfe9b49c98cc07f57a9d7d
  
    override fun addOnCollapsedChangedListener(listener: Callback<(Boolean) -> Unit>): ListenerSubscription {
      collapsedListeners.add(listener)
-@@ -402,6 +757,16 @@ private constructor(
+@@ -402,6 +765,16 @@ private constructor(
      return ListenerSubscription(remove)
    }
  
@@ -2468,7 +2477,7 @@ index 966099e5009c7ce54400ac0f9667ba36beb393a3..f8f2b0a9fecfe9b49c98cc07f57a9d7d
    override fun addOnInspectorHiddenListener(listener: Callback<() -> Unit>): ListenerSubscription {
      inspectorHiddenListeners.add(listener)
      val remove: Callback<() -> Unit> =
-@@ -415,18 +780,18 @@ private constructor(
+@@ -415,18 +788,18 @@ private constructor(
    companion object : HybridNavigationSplitSpec.Companion {
      override fun constructor(): HybridNavigationSplit {
        val context = AndroidHost.context
